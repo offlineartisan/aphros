@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aphros_opt.crate.given use cg_dots_f64x4_opt-given, cg_iter_fused_opt-given
+from Rattle.aphros_opt.specs use
+    clane_f64, dot_4way_f64, dot_lane4_f64, dot_p_lp_seq64, dot_seq64, dot_tail_f64, stencil7_f64
+from RattleIeee.Float use canonicalize
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub cg_iter_fused_opt {𝓁} : cg_iter_fused_opt-given {𝓁, _}
+cg_iter_fused_opt = record {
+  fused = λ now.
+    (now.c ≤ now.n)
+    × (now.c8 ≡ now.c * 8)
+    × (now.c6 ≡ now.c * 6)
+    × (length now.fclp.old ≡ length now.args.fclp.old)
+    × ((k : ℕ) → k < now.c →
+        clane_f64 now.fclp.old k ≡ stencil7_f64 now.fcp.now now.coeffs.now now.nbr_idx.now k)
+    × (canonicalize now.dot_r ≡ dot_seq64 now.fcr.now now.fcr.now now.c)
+    × (canonicalize now.dot_p ≡ dot_p_lp_seq64 now.fcp.now now.coeffs.now now.nbr_idx.now now.c);
+  fused-measure = λ now. now.n - now.c;
+}
+
+abbrev pub cg_dots_f64x4_opt {𝓁} : cg_dots_f64x4_opt-given {𝓁, _}
+cg_dots_f64x4_opt = record {
+  vec4 = λ now.
+    (now.i ≤ now.n4)
+    × (now.i % 4 ≡ 0)
+    × ((l : ℕ) → l < 4 → clane_f64 now.vr l ≡ dot_lane4_f64 now.fcr.now now.fcr.now l (now.i / 4))
+    × ((l : ℕ) → l < 4 → clane_f64 now.vp l ≡ dot_lane4_f64 now.fcp.now now.fclp.now l (now.i / 4));
+  vec4-measure = λ now. now.n4 - now.i;
+  tail = λ now.
+    let start = (now.n / 4) * 4 in
+    (start ≤ now.i)
+    × (now.i ≤ now.n)
+    × (canonicalize now.dot_r
+       ≡ dot_tail_f64 now.fcr.now now.fcr.now (dot_4way_f64 now.fcr.now now.fcr.now (now.n / 4))
+           start (now.i - start))
+    × (canonicalize now.dot_p
+       ≡ dot_tail_f64 now.fcp.now now.fclp.now (dot_4way_f64 now.fcp.now now.fclp.now (now.n / 4))
+           start (now.i - start));
+  tail-measure = λ now. now.n - now.i;
+}

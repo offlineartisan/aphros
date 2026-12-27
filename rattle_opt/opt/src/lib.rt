@@ -1,0 +1,181 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Optimized Rattle implementations of Aphros `SolverConjugate::Imp::Solve` `iter` stage:
+//!   1. `cg_iter_fused_opt`: Single-pass fused 3D 7-point stencil + `dot_r_prev` + `dot_p_lp`,
+//!      proved 0-ULP bit-exact equal to `aphros_base::cg_iter_two_pass_base`.
+//!   2. `cg_dots_f64x4_opt`: Fused AVX2 `f64x4` dual dot-product reduction (`sum fcr^2`,
+//!      `sum fcp * fclp`) using `dsp_core::{load_f64x4, fir_mac_f64x4, fir_mac64}` with
+//!      `DotAlgebra::dot_4way_eq_seq_q` over ℚ.
+
+use aphros_base::{check_valid_nbrs, stencil7_cell};
+use core::simd::prelude::*;
+use dsp_core::{add64, fir_mac64, fir_mac_f64x4, load_f64x4};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+/// Single-pass fused CG `iter` stage (matches the C++ native backport in `src/linear/linear.ipp`).
+/// Keeps `pc = fcp[c]` and `p = stencil7_cell(...)` in registers and computes `fclp[c]`,
+/// `dot_r_prev`, and `dot_p_lp` in one sweep with identical IEEE-754 operation order (0 ULP).
+#[inline(never)]
+pub fn cg_iter_fused_opt(
+    fcp: &[f64],
+    fcr: &[f64],
+    coeffs: &[f64],
+    nbr_idx: &[u32],
+    fclp: &mut [f64],
+    out_dots: &mut [f64],
+    n: usize,
+)
+    requires {
+        (n ≤ length fcp.now)
+        × (n ≤ length fcr.now)
+        × (n ≤ length fclp.old)
+        × (n * 8 ≤ length coeffs.now)
+        × (n * 6 ≤ length nbr_idx.now)
+        × (specs.valid_nbrs nbr_idx.now n (length fcp.now))
+        × (length out_dots.old ≡ 2)
+    }
+    ensures fclp_len { length fclp.new ≡ length fclp.old }
+    ensures dots_len { length out_dots.new ≡ 2 }
+    ensures fclp_exact {
+        (c : ℕ) → c < n →
+            specs.clane_f64 fclp.new c ≡ specs.stencil7_f64 fcp.now coeffs.now nbr_idx.now c
+    }
+    ensures dot_r_exact {
+        specs.clane_f64 out_dots.new 0 ≡ specs.dot_seq64 fcr.now fcr.now n
+    }
+    ensures dot_p_exact {
+        specs.clane_f64 out_dots.new 1 ≡ specs.dot_p_lp_seq64 fcp.now coeffs.now nbr_idx.now n
+    }
+{
+    let mut dot_r: f64 = 0.0;
+    let mut dot_p: f64 = 0.0;
+    let mut c: usize = 0;
+    let mut c8: usize = 0;
+    let mut c6: usize = 0;
+    'fused: while c < n {
+        let pc = fcp[c];
+        let rc = fcr[c];
+        let p = stencil7_cell(fcp, coeffs, nbr_idx, c, c8, c6);
+        fclp[c] = p;
+        dot_r = fir_mac64(dot_r, rc, rc);
+        dot_p = fir_mac64(dot_p, pc, p);
+        c += 1;
+        c8 += 8;
+        c6 += 6;
+    }
+    out_dots[0] = dot_r;
+    out_dots[1] = dot_p;
+}
+
+/// Fused 4-lane AVX2 `f64x4` dual dot-product reduction over the first `n` cells:
+///   - `out_dots[0] = sum_{i=0}^{n-1} fcr[i]^2`
+///   - `out_dots[1] = sum_{i=0}^{n-1} fcp[i] * fclp[i]`
+#[inline(never)]
+pub fn cg_dots_f64x4_opt(
+    fcp: &[f64],
+    fcr: &[f64],
+    fclp: &[f64],
+    out_dots: &mut [f64],
+    n: usize,
+)
+    requires {
+        (n ≤ length fcp.now)
+        × (n ≤ length fcr.now)
+        × (n ≤ length fclp.now)
+        × (length out_dots.old ≡ 2)
+    }
+    ensures dots_len { length out_dots.new ≡ 2 }
+    ensures dot_r_exact {
+        specs.clane_f64 out_dots.new 0
+        ≡ specs.dot_tail_f64 fcr.now fcr.now (specs.dot_4way_f64 fcr.now fcr.now (n / 4))
+            ((n / 4) * 4) (n - (n / 4) * 4)
+    }
+    ensures dot_p_exact {
+        specs.clane_f64 out_dots.new 1
+        ≡ specs.dot_tail_f64 fcp.now fclp.now (specs.dot_4way_f64 fcp.now fclp.now (n / 4))
+            ((n / 4) * 4) (n - (n / 4) * 4)
+    }
+{
+    let n4 = (n / 4) * 4;
+    let mut vr = f64x4::splat(0.0);
+    let mut vp = f64x4::splat(0.0);
+    let mut i: usize = 0;
+    'vec4: while i < n4 {
+        let rc = load_f64x4(fcr, i);
+        let pc = load_f64x4(fcp, i);
+        let lpc = load_f64x4(fclp, i);
+        vr = fir_mac_f64x4(vr, rc, rc);
+        vp = fir_mac_f64x4(vp, pc, lpc);
+        i += 4;
+    }
+    let ar = vr.to_array();
+    let ap = vp.to_array();
+    let mut dot_r = add64(add64(ar[0], ar[1]), add64(ar[2], ar[3]));
+    let mut dot_p = add64(add64(ap[0], ap[1]), add64(ap[2], ap[3]));
+    'tail: while i < n {
+        let rc = fcr[i];
+        dot_r = fir_mac64(dot_r, rc, rc);
+        dot_p = fir_mac64(dot_p, fcp[i], fclp[i]);
+        i += 1;
+    }
+    out_dots[0] = dot_r;
+    out_dots[1] = dot_p;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aphros_base::cg_iter_two_pass_base;
+    use dsp_core::sub64;
+
+    #[test]
+    fn test_fused_matches_base_bit_exact()
+        panics_only_if { ⊤ }
+    {
+        let fcp: [f64; 9] = [1.25, -2.5, 0.75, 3.125, -0.5, 4.0, -1.75, 2.25, 0.125];
+        let fcr: [f64; 9] = [0.5, -1.25, 2.0, -0.75, 1.5, -3.0, 0.25, 1.0, -0.125];
+        let mut coeffs = [0.0f64; 72];
+        for c in 0..9 {
+            let b = c * 8;
+            coeffs[b] = 6.0;
+            coeffs[b + 1] = -1.0;
+            coeffs[b + 2] = -0.5;
+            coeffs[b + 3] = -1.25;
+            coeffs[b + 4] = -0.75;
+            coeffs[b + 5] = -1.0;
+            coeffs[b + 6] = -1.5;
+            coeffs[b + 7] = 42.0;
+        }
+        let nbr_idx: [u32; 54] = [
+            1, 2, 3, 4, 5, 6,
+            2, 3, 4, 5, 6, 7,
+            3, 4, 5, 6, 7, 8,
+            4, 5, 6, 7, 8, 0,
+            5, 6, 7, 8, 0, 1,
+            6, 7, 8, 0, 1, 2,
+            7, 8, 0, 1, 2, 3,
+            8, 0, 1, 2, 3, 4,
+            0, 1, 2, 3, 4, 5,
+        ];
+        let mut fclp_b = [0.0f64; 9];
+        let mut fclp_o = [0.0f64; 9];
+        let mut dots_b = [0.0f64; 2];
+        let mut dots_o = [0.0f64; 2];
+        let mut dots_s = [0.0f64; 2];
+
+        assert!(check_valid_nbrs(&nbr_idx[..], 9, fcp.len()));
+        cg_iter_two_pass_base(&fcp[..], &fcr[..], &coeffs[..], &nbr_idx[..], &mut fclp_b[..], &mut dots_b[..], 9);
+        cg_iter_fused_opt(&fcp[..], &fcr[..], &coeffs[..], &nbr_idx[..], &mut fclp_o[..], &mut dots_o[..], 9);
+        cg_dots_f64x4_opt(&fcp[..], &fcr[..], &fclp_o[..], &mut dots_s[..], 9);
+
+        for c in 0..9 {
+            assert_eq!(fclp_b[c].to_bits(), fclp_o[c].to_bits());
+        }
+        assert_eq!(dots_b[0].to_bits(), dots_o[0].to_bits());
+        assert_eq!(dots_b[1].to_bits(), dots_o[1].to_bits());
+        assert!(sub64(dots_b[0], dots_s[0]).abs() <= 1e-12);
+        assert!(sub64(dots_b[1], dots_s[1]).abs() <= 1e-12);
+    }
+}

@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.aphros_base.crate.given use cg_iter_two_pass_base-given, check_valid_nbrs-given
+from Rattle.aphros_base.specs use clane_f64, dot_p_lp_seq64, dot_seq64, stencil7_f64, u32_at
+from RattleIeee.Float use canonicalize
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub check_valid_nbrs {𝓁} : check_valid_nbrs-given {𝓁, _}
+check_valid_nbrs = record {
+  chk = λ now.
+    (now.j ≤ now.n6)
+    × (now.n6 ≡ now.n * 6)
+    × ((k : ℕ) → k < now.j → u32_at now.nbr_idx.now k < now.m_len);
+  chk-measure = λ now. now.n6 - now.j;
+}
+
+abbrev pub cg_iter_two_pass_base {𝓁} : cg_iter_two_pass_base-given {𝓁, _}
+cg_iter_two_pass_base = record {
+  pass1 = λ now.
+    (now.c ≤ now.n)
+    × (now.c8 ≡ now.c * 8)
+    × (now.c6 ≡ now.c * 6)
+    × (length now.fclp.old ≡ length now.args.fclp.old)
+    × ((k : ℕ) → k < now.c →
+        clane_f64 now.fclp.old k ≡ stencil7_f64 now.fcp.now now.coeffs.now now.nbr_idx.now k);
+  pass1-measure = λ now. now.n - now.c;
+  pass2 = λ now.
+    (now.i ≤ now.n)
+    × (canonicalize now.dot_r ≡ dot_seq64 now.fcr.now now.fcr.now now.i)
+    × (canonicalize now.dot_p ≡ dot_p_lp_seq64 now.fcp.now now.coeffs.now now.nbr_idx.now now.i);
+  pass2-measure = λ now. now.n - now.i;
+}

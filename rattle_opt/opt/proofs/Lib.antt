@@ -1,0 +1,164 @@
+from RattleGenerated.Prelude use Some, ThisTarget, ◌≢◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.aphros_opt.crate.needs use
+    cg_dots_f64x4_opt-returns-clause-dot_p_exact-goal,
+    cg_dots_f64x4_opt-returns-clause-dot_r_exact-goal,
+    cg_dots_f64x4_opt-tail-init-goal, cg_dots_f64x4_opt-tail-preserved-goal,
+    cg_dots_f64x4_opt-vec4-preserved-goal,
+    cg_iter_fused_opt-fused-preserved-goal,
+    cg_iter_fused_opt-returns-clause-dot_p_exact-goal,
+    cg_iter_fused_opt-returns-clause-dot_r_exact-goal
+from Rattle.aphros_opt.specs use
+    clane_f64, dot_4way_f64, dot_4way_q, dot_lane4_f64, dot_p_lp_seq64, dot_seq64, dot_seq_q,
+    dot_tail_f64, lane_f64, stencil7_f64
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+pub from Rattle.dsp_core.specs.Lemmas.DotAlgebra use dot_4way_eq_seq_q, dot_4way_n_eq_seq_q
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64_rec
+from RattleIeee.Float use Float, canonical_nan, canonicalize
+from native.List use elements, get_elem?, get_or, length, lengths, set
+from reals.Rational.Rat use ℚ
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements)
+
+-- Re-export exact ℚ equivalence between the 4-way striped SIMD schedule and sequential reduction.
+pub cg_dot_4way_eq_seq_q : (x y : ℕ → ℚ) (n : ℕ) → dot_4way_q x y n ≡ dot_seq_q x y n
+cg_dot_4way_eq_seq_q = dot_4way_n_eq_seq_q
+
+get_or_eq_of_at_opt : {A : Type 0} (xs ys : List A) (k : ℕ) (d : A)
+    → get_elem? xs k ≡ get_elem? ys k → get_or xs k d ≡ get_or ys k d
+get_or_eq_of_at_opt [] [] _ _ _ = refl
+get_or_eq_of_at_opt [] (_ ∷ _) zero _ h = grind only h
+get_or_eq_of_at_opt [] (_ ∷ ys) (suc k) d h = get_or_eq_of_at_opt [] ys k d h
+get_or_eq_of_at_opt (_ ∷ _) [] zero _ h = grind only h
+get_or_eq_of_at_opt (_ ∷ xs) [] (suc k) d h = get_or_eq_of_at_opt xs [] k d h
+get_or_eq_of_at_opt (_ ∷ _) (_ ∷ _) zero _ h = grind only h
+get_or_eq_of_at_opt (_ ∷ xs) (_ ∷ ys) (suc k) d h = get_or_eq_of_at_opt xs ys k d h
+
+pub cg_iter_fused_opt-fused-preserved {𝓁} : cg_iter_fused_opt-fused-preserved-goal {𝓁}
+cg_iter_fused_opt-fused-preserved known =
+    let inv = known.fused.invariant in
+    let c0 = known.fused.c in
+    let hsuc : known.c.result ≡ suc c0 = omega only known.c.is in
+    let hpc = elem_lane_f64_rec known.args.fcp.now c0 known.element-fcp.value known.element-fcp.is in
+    let hrc = elem_lane_f64_rec known.args.fcr.now c0 known.element-fcr.value known.element-fcr.is in
+    ( omega
+    , omega
+    , omega
+    , grind only (lengths, inv.3)
+    , λ k hlt.
+        let sp : (k < c0) ⊎ (k ≡ c0) = omega only (hlt, known.c.is) in
+        elim sp [
+          | inl lt ↦
+              let ho = get_or_eq_of_at_opt (set known.fused.fclp c0 known.stencil7_cell-p.result) known.fused.fclp k canonical_nan (at_set_other known.fused.fclp c0 k _ omega) in
+              grind_qf only (ho, inv.4 k lt)
+          | inr eq ↦
+              let hs = at_set_same known.fused.fclp c0 known.stencil7_cell-p.result omega in
+              let hl = elem_lane_f64_rec (set known.fused.fclp c0 known.stencil7_cell-p.result) c0 known.stencil7_cell-p.result hs in
+              grind only (eq, hl, known.stencil7_cell-p.ensures.value, canon)
+        ]
+    , grind only (hsuc, inv.5, hrc, known.fir_mac64-dot_r.ensures.value, canon)
+    , grind only (hsuc, inv.6, hpc, known.stencil7_cell-p.ensures.value, known.fir_mac64-dot_p.ensures.value, canon)
+    )
+
+pub cg_iter_fused_opt-returns-clause-dot_r_exact {𝓁} : cg_iter_fused_opt-returns-clause-dot_r_exact-goal {𝓁}
+cg_iter_fused_opt-returns-clause-dot_r_exact known =
+    let d1 = set known.args.out_dots.old 0 known.fused.dot_r in
+    let d2 = set d1 1 known.fused.dot_p in
+    let hs = at_set_other d1 1 0 known.fused.dot_p omega ∙ at_set_same known.args.out_dots.old 0 known.fused.dot_r omega in
+    let hl = elem_lane_f64_rec d2 0 _ hs in
+    let hn : known.fused.c ≡ known.args.n = omega only (known.fused.invariant.0, known.fused-test.is) in
+    grind only (known.end-out_dots, hl, hn, known.fused.invariant.5, canon)
+
+pub cg_iter_fused_opt-returns-clause-dot_p_exact {𝓁} : cg_iter_fused_opt-returns-clause-dot_p_exact-goal {𝓁}
+cg_iter_fused_opt-returns-clause-dot_p_exact known =
+    let d1 = set known.args.out_dots.old 0 known.fused.dot_r in
+    let d2 = set d1 1 known.fused.dot_p in
+    let hs = at_set_same d1 1 known.fused.dot_p (grind only (lengths, known.requires.6)) in
+    let hl = elem_lane_f64_rec d2 1 _ hs in
+    let hn : known.fused.c ≡ known.args.n = omega only (known.fused.invariant.0, known.fused-test.is) in
+    grind only (known.end-out_dots, hl, hn, known.fused.invariant.6, canon)
+
+pub cg_dots_f64x4_opt-vec4-preserved {𝓁} : cg_dots_f64x4_opt-vec4-preserved-goal {𝓁}
+cg_dots_f64x4_opt-vec4-preserved known =
+    let inv = known.vec4.invariant in
+    let i0 = known.vec4.i in
+    let b = i0 / 4 in
+    let hstep : known.i.result / 4 ≡ suc b = omega only (inv.1, known.i.is) in
+    let hidx : (l : ℕ) → l < 4 → b * 4 + l ≡ i0 + l = λ l lt. omega only inv.1 in
+    ( omega
+    , omega
+    , λ l lt.
+        let hprev = inv.2 l lt in
+        let hrc = known.load_f64x4-rc.ensures.value l lt in
+        let hf = known.fir_mac_f64x4-vr.ensures.value l lt in
+        grind only (hstep, hidx l lt, hprev, hrc, hf, canon)
+    , λ l lt.
+        let hprev = inv.3 l lt in
+        let hpc = known.load_f64x4-pc.ensures.value l lt in
+        let hlpc = known.load_f64x4-lpc.ensures.value l lt in
+        let hf = known.fir_mac_f64x4-vp.ensures.value l lt in
+        grind only (hstep, hidx l lt, hprev, hpc, hlpc, hf, canon)
+    )
+
+pub cg_dots_f64x4_opt-tail-init {𝓁} : cg_dots_f64x4_opt-tail-init-goal {𝓁}
+cg_dots_f64x4_opt-tail-init known =
+    let inv = known.vec4.invariant in
+    let hi : known.vec4.i ≡ known.n4.result = omega only (inv.0, known.vec4-test.is) in
+    let hb : known.vec4.i / 4 ≡ known.args.n / 4 = omega only (hi, known.n4.is) in
+    let hsub0 : known.vec4.i - (known.args.n / 4) * 4 ≡ 0 = omega only (hi, known.n4.is) in
+    let har0 = elem_lane_f64_rec _ 0 _ known.element-ar.is in
+    let har1 = elem_lane_f64_rec _ 1 _ known.element-ar-2.is in
+    let har2 = elem_lane_f64_rec _ 2 _ known.element-ar-3.is in
+    let har3 = elem_lane_f64_rec _ 3 _ known.element-ar-4.is in
+    let hap0 = elem_lane_f64_rec _ 0 _ known.element-ap.is in
+    let hap1 = elem_lane_f64_rec _ 1 _ known.element-ap-2.is in
+    let hap2 = elem_lane_f64_rec _ 2 _ known.element-ap-3.is in
+    let hap3 = elem_lane_f64_rec _ 3 _ known.element-ap-4.is in
+    ( omega
+    , omega
+    , grind only (hsub0, hb, known.to_array-ar.ensures.value, har0, har1, har2, har3, inv.2 0 omega, inv.2 1 omega, inv.2 2 omega, inv.2 3 omega,
+                  known.add64.ensures.value, known.add64-2.ensures.value, known.add64-dot_r.ensures.value, canon)
+    , grind only (hsub0, hb, known.to_array-ap.ensures.value, hap0, hap1, hap2, hap3, inv.3 0 omega, inv.3 1 omega, inv.3 2 omega, inv.3 3 omega,
+                  known.add64-3.ensures.value, known.add64-4.ensures.value, known.add64-dot_p.ensures.value, canon)
+    )
+
+pub cg_dots_f64x4_opt-tail-preserved {𝓁} : cg_dots_f64x4_opt-tail-preserved-goal {𝓁}
+cg_dots_f64x4_opt-tail-preserved known =
+    let inv = known.tail.invariant in
+    let start = (known.args.n / 4) * 4 in
+    let i0 = known.tail.i in
+    let hstep : known.i.result - start ≡ suc (i0 - start) = omega only (inv.0, known.i.is) in
+    let hp : i0 ≡ start + (i0 - start) = omega only inv.0 in
+    let hrc = elem_lane_f64_rec known.args.fcr.now i0 known.element-fcr.value known.element-fcr.is in
+    let hpc = elem_lane_f64_rec known.args.fcp.now i0 known.element-fcp.value known.element-fcp.is in
+    let hlpc = elem_lane_f64_rec known.args.fclp.now i0 known.element-fclp.value known.element-fclp.is in
+    ( omega
+    , omega
+    , grind only (hstep, hp, inv.2, hrc, known.fir_mac64-dot_r.ensures.value, canon)
+    , grind only (hstep, hp, inv.3, hpc, hlpc, known.fir_mac64-dot_p.ensures.value, canon)
+    )
+
+pub cg_dots_f64x4_opt-returns-clause-dot_r_exact {𝓁} : cg_dots_f64x4_opt-returns-clause-dot_r_exact-goal {𝓁}
+cg_dots_f64x4_opt-returns-clause-dot_r_exact known =
+    let d1 = set known.args.out_dots.old 0 known.tail.dot_r in
+    let d2 = set d1 1 known.tail.dot_p in
+    let hs = at_set_other d1 1 0 known.tail.dot_p omega ∙ at_set_same known.args.out_dots.old 0 known.tail.dot_r omega in
+    let hl = elem_lane_f64_rec d2 0 _ hs in
+    let hn : known.tail.i ≡ known.args.n = omega only (known.tail.invariant.1, known.tail-test.is) in
+    grind only (known.end-out_dots, hl, hn, known.tail.invariant.2, canon)
+
+pub cg_dots_f64x4_opt-returns-clause-dot_p_exact {𝓁} : cg_dots_f64x4_opt-returns-clause-dot_p_exact-goal {𝓁}
+cg_dots_f64x4_opt-returns-clause-dot_p_exact known =
+    let d1 = set known.args.out_dots.old 0 known.tail.dot_r in
+    let d2 = set d1 1 known.tail.dot_p in
+    let hs = at_set_same d1 1 known.tail.dot_p (grind only (lengths, known.requires.3)) in
+    let hl = elem_lane_f64_rec d2 1 _ hs in
+    let hn : known.tail.i ≡ known.args.n = omega only (known.tail.invariant.1, known.tail-test.is) in
+    grind only (known.end-out_dots, hl, hn, known.tail.invariant.3, canon)

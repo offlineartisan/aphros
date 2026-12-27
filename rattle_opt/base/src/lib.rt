@@ -1,0 +1,166 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline (two-pass) Rattle implementation of Aphros `SolverConjugate::Imp::Solve`
+//! `iter` stage (`src/linear/linear.ipp:64-82`) for a 3D 7-point stencil.
+//!
+//! Pass 1 writes `fclp[c] = A * fcp` for `c in 0..n`.
+//! Pass 2 reads `fcr[c]`, `fcp[c]`, and `fclp[c]` to accumulate `dot_r_prev` and `dot_p_lp`.
+//! Reuses `mul64`, `fir_mac64`, and `dot_seq64` from `@rattle_dsp_proofs//dsp_core`.
+
+use dsp_core::{fir_mac64, mul64};
+
+ghost { from RattleIeee.Float use canonicalize };
+
+/// Verified bounds-checker for 3D 6-neighbor index tables (`n * 6` entries `< m_len`).
+#[inline(always)]
+pub fn check_valid_nbrs(nbr_idx: &[u32], n: usize, m_len: usize) -> bool
+    requires { n * 6 ≤ length nbr_idx.now }
+    ensures { result ≡ true → specs.valid_nbrs nbr_idx.now n m_len }
+{
+    let n6 = n * 6;
+    let mut j: usize = 0;
+    'chk: while j < n6 {
+        if (nbr_idx[j] as usize) >= m_len {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
+/// Exact 7-point 3D stencil multiply for cell `c`, matching `src/linear/linear.ipp:66-71`.
+#[inline(always)]
+pub fn stencil7_cell(
+    fcp: &[f64],
+    coeffs: &[f64],
+    nbr_idx: &[u32],
+    c: usize,
+    c8: usize,
+    c6: usize,
+) -> f64
+    requires {
+        (c < length fcp.now)
+        × (c8 ≡ c * 8)
+        × (c6 ≡ c * 6)
+        × (c8 + 7 ≤ length coeffs.now)
+        × (c6 + 6 ≤ length nbr_idx.now)
+        × ((j : ℕ) → j < 6 → specs.u32_at nbr_idx.now (c6 + j) < length fcp.now)
+    }
+    ensures { canonicalize result ≡ specs.stencil7_f64 fcp.now coeffs.now nbr_idx.now c }
+{
+    let mut p = mul64(fcp[c], coeffs[c8]);
+    p = fir_mac64(p, fcp[nbr_idx[c6] as usize], coeffs[c8 + 1]);
+    p = fir_mac64(p, fcp[nbr_idx[c6 + 1] as usize], coeffs[c8 + 2]);
+    p = fir_mac64(p, fcp[nbr_idx[c6 + 2] as usize], coeffs[c8 + 3]);
+    p = fir_mac64(p, fcp[nbr_idx[c6 + 3] as usize], coeffs[c8 + 4]);
+    p = fir_mac64(p, fcp[nbr_idx[c6 + 4] as usize], coeffs[c8 + 5]);
+    p = fir_mac64(p, fcp[nbr_idx[c6 + 5] as usize], coeffs[c8 + 6]);
+    p
+}
+
+/// Unmodified two-pass CG `iter` stage:
+///   - Loop 1 writes `fclp[c] = stencil7_f64(c)`
+///   - Loop 2 accumulates `out_dots[0] = sum fcr[c]^2`, `out_dots[1] = sum fcp[c] * fclp[c]`
+#[inline(never)]
+pub fn cg_iter_two_pass_base(
+    fcp: &[f64],
+    fcr: &[f64],
+    coeffs: &[f64],
+    nbr_idx: &[u32],
+    fclp: &mut [f64],
+    out_dots: &mut [f64],
+    n: usize,
+)
+    requires {
+        (n ≤ length fcp.now)
+        × (n ≤ length fcr.now)
+        × (n ≤ length fclp.old)
+        × (n * 8 ≤ length coeffs.now)
+        × (n * 6 ≤ length nbr_idx.now)
+        × (specs.valid_nbrs nbr_idx.now n (length fcp.now))
+        × (length out_dots.old ≡ 2)
+    }
+    ensures fclp_len { length fclp.new ≡ length fclp.old }
+    ensures dots_len { length out_dots.new ≡ 2 }
+    ensures fclp_exact {
+        (c : ℕ) → c < n →
+            specs.clane_f64 fclp.new c ≡ specs.stencil7_f64 fcp.now coeffs.now nbr_idx.now c
+    }
+    ensures dot_r_exact {
+        specs.clane_f64 out_dots.new 0 ≡ specs.dot_seq64 fcr.now fcr.now n
+    }
+    ensures dot_p_exact {
+        specs.clane_f64 out_dots.new 1 ≡ specs.dot_p_lp_seq64 fcp.now coeffs.now nbr_idx.now n
+    }
+{
+    let mut c: usize = 0;
+    let mut c8: usize = 0;
+    let mut c6: usize = 0;
+    'pass1: while c < n {
+        fclp[c] = stencil7_cell(fcp, coeffs, nbr_idx, c, c8, c6);
+        c += 1;
+        c8 += 8;
+        c6 += 6;
+    }
+
+    let mut dot_r: f64 = 0.0;
+    let mut dot_p: f64 = 0.0;
+    let mut i: usize = 0;
+    'pass2: while i < n {
+        let rc = fcr[i];
+        dot_r = fir_mac64(dot_r, rc, rc);
+        dot_p = fir_mac64(dot_p, fcp[i], fclp[i]);
+        i += 1;
+    }
+    out_dots[0] = dot_r;
+    out_dots[1] = dot_p;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dsp_core::sub64;
+
+    #[test]
+    fn test_cg_iter_two_pass_base_small()
+        panics_only_if { ⊤ }
+    {
+        // 4 cells with safe in-bounds neighbor indices
+        let fcp: [f64; 4] = [1.0, -2.0, 0.5, 3.0];
+        let fcr: [f64; 4] = [0.25, -0.5, 1.5, -1.0];
+        let mut coeffs = [0.0f64; 32];
+        for c in 0..4 {
+            let b = c * 8;
+            coeffs[b] = 6.0;
+            coeffs[b + 1] = -1.0;
+            coeffs[b + 2] = -1.0;
+            coeffs[b + 3] = -1.0;
+            coeffs[b + 4] = -1.0;
+            coeffs[b + 5] = -1.0;
+            coeffs[b + 6] = -1.0;
+            coeffs[b + 7] = 999.0; // rhs ignored in iter stage
+        }
+        let nbr_idx: [u32; 24] = [
+            1, 2, 3, 1, 2, 3,
+            0, 2, 3, 0, 2, 3,
+            0, 1, 3, 0, 1, 3,
+            0, 1, 2, 0, 1, 2,
+        ];
+        let mut fclp = [0.0f64; 4];
+        let mut dots = [0.0f64; 2];
+        cg_iter_two_pass_base(&fcp[..], &fcr[..], &coeffs[..], &nbr_idx[..], &mut fclp[..], &mut dots[..], 4);
+        // Cell 0: 6*1 - 2*(-2 + 0.5 + 3) = 6 - 3 = 3.0
+        assert!(sub64(fclp[0], 3.0).abs() == 0.0);
+        // Cell 1: 6*(-2) - 2*(1 + 0.5 + 3) = -12 - 9 = -21.0
+        assert!(sub64(fclp[1], -21.0).abs() == 0.0);
+        // Cell 2: 6*(0.5) - 2*(1 - 2 + 3) = 3 - 4 = -1.0
+        assert!(sub64(fclp[2], -1.0).abs() == 0.0);
+        // Cell 3: 6*(3) - 2*(1 - 2 + 0.5) = 18 + 1 = 19.0
+        assert!(sub64(fclp[3], 19.0).abs() == 0.0);
+        // dot_r = 0.0625 + 0.25 + 2.25 + 1.0 = 3.5625
+        assert!(sub64(dots[0], 3.5625).abs() == 0.0);
+        // dot_p = 1*3 + (-2)*(-21) + 0.5*(-1) + 3*19 = 3 + 42 - 0.5 + 57 = 101.5
+        assert!(sub64(dots[1], 101.5).abs() == 0.0);
+    }
+}

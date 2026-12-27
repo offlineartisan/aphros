@@ -1,0 +1,86 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting proved `aphros_base` and `aphros_opt` kernels with zero `unsafe`.
+//!
+//! `#[unsafe(no_mangle)]` is an attribute required for C symbol export, not an unsafe block.
+
+use aphros_base::{cg_iter_two_pass_base, check_valid_nbrs};
+use aphros_opt::{cg_dots_f64x4_opt, cg_iter_fused_opt};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn aphros_rattle_cg_iter_base(
+    fcp: &[f64],
+    fcr: &[f64],
+    coeffs: &[f64],
+    nbr_idx: &[u32],
+    fclp: &mut [f64],
+    out_dots: &mut [f64],
+    n: usize,
+) -> i32
+    panics_only_if { ⊥ }
+{
+    if n > fcp.len() || n > fcr.len() || n > fclp.len() || out_dots.len() != 2 {
+        return -1;
+    }
+    if n > (usize::MAX / 8) {
+        return -1;
+    }
+    let n8 = n * 8;
+    let n6 = n * 6;
+    if n8 > coeffs.len() || n6 > nbr_idx.len() {
+        return -1;
+    }
+    if !check_valid_nbrs(nbr_idx, n, fcp.len()) {
+        return -1;
+    }
+    cg_iter_two_pass_base(fcp, fcr, coeffs, nbr_idx, fclp, out_dots, n);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn aphros_rattle_cg_iter_fused(
+    fcp: &[f64],
+    fcr: &[f64],
+    coeffs: &[f64],
+    nbr_idx: &[u32],
+    fclp: &mut [f64],
+    out_dots: &mut [f64],
+    n: usize,
+) -> i32
+    panics_only_if { ⊥ }
+{
+    if n > fcp.len() || n > fcr.len() || n > fclp.len() || out_dots.len() != 2 {
+        return -1;
+    }
+    if n > (usize::MAX / 8) {
+        return -1;
+    }
+    let n8 = n * 8;
+    let n6 = n * 6;
+    if n8 > coeffs.len() || n6 > nbr_idx.len() {
+        return -1;
+    }
+    if !check_valid_nbrs(nbr_idx, n, fcp.len()) {
+        return -1;
+    }
+    cg_iter_fused_opt(fcp, fcr, coeffs, nbr_idx, fclp, out_dots, n);
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn aphros_rattle_cg_dots_f64x4(
+    fcp: &[f64],
+    fcr: &[f64],
+    fclp: &[f64],
+    out_dots: &mut [f64],
+    n: usize,
+) -> i32
+    panics_only_if { ⊥ }
+{
+    if n > fcp.len() || n > fcr.len() || n > fclp.len() || out_dots.len() != 2 {
+        return -1;
+    }
+    cg_dots_f64x4_opt(fcp, fcr, fclp, out_dots, n);
+    0
+}

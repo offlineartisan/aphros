@@ -1,0 +1,180 @@
+from RattleGenerated.Prelude use Some, ThisTarget, ◌≢◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.aphros_base.crate.needs use
+    cg_iter_two_pass_base-pass1-preserved-goal, cg_iter_two_pass_base-pass2-preserved-goal,
+    cg_iter_two_pass_base-returns-clause-dot_p_exact-goal,
+    cg_iter_two_pass_base-returns-clause-dot_r_exact-goal,
+    check_valid_nbrs-chk-preserved-goal,
+    stencil7_cell-in_bounds-fcp-2-goal, stencil7_cell-in_bounds-fcp-3-goal,
+    stencil7_cell-in_bounds-fcp-4-goal, stencil7_cell-in_bounds-fcp-5-goal,
+    stencil7_cell-in_bounds-fcp-6-goal, stencil7_cell-in_bounds-fcp-7-goal,
+    stencil7_cell-returns-goal
+from Rattle.aphros_base.specs use clane_f64, dot_p_lp_seq64, dot_seq64, lane_f64, stencil7_f64, u32_at
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.dsp_core.specs.Lemmas.Canon use canon
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64_rec
+from RattleIeee.Float use Float, canonical_nan, canonicalize
+from native.List use elements, get_elem?, get_or, length, lengths, set
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, auto, canon, elements)
+
+u32_elem_eq : (xs : List ℕ) (i v : ℕ) → get_elem? xs i ≡ Some v → u32_at xs i ≡ v
+u32_elem_eq [] _ _ h = grind only h
+u32_elem_eq (_ ∷ _) zero _ h = grind only h
+u32_elem_eq (_ ∷ xs) (suc i) v h = u32_elem_eq xs i v h
+
+get_or_eq_of_at : {A : Type 0} (xs ys : List A) (k : ℕ) (d : A)
+    → get_elem? xs k ≡ get_elem? ys k → get_or xs k d ≡ get_or ys k d
+get_or_eq_of_at [] [] _ _ _ = refl
+get_or_eq_of_at [] (_ ∷ _) zero _ h = grind only h
+get_or_eq_of_at [] (_ ∷ ys) (suc k) d h = get_or_eq_of_at [] ys k d h
+get_or_eq_of_at (_ ∷ _) [] zero _ h = grind only h
+get_or_eq_of_at (_ ∷ xs) [] (suc k) d h = get_or_eq_of_at xs [] k d h
+get_or_eq_of_at (_ ∷ _) (_ ∷ _) zero _ h = grind only h
+get_or_eq_of_at (_ ∷ xs) (_ ∷ ys) (suc k) d h = get_or_eq_of_at xs ys k d h
+
+pub check_valid_nbrs-chk-preserved {𝓁} : check_valid_nbrs-chk-preserved-goal {𝓁}
+check_valid_nbrs-chk-preserved known =
+    let inv = known.chk.invariant in
+    let j0 = known.chk.j in
+    ( omega
+    , inv.1
+    , λ k hlt.
+        let sp : (k < j0) ⊎ (k ≡ j0) = omega only (hlt, known.j.is) in
+        elim sp [
+          | inl lt ↦ inv.2 k lt
+          | inr eq ↦
+              let hv = u32_elem_eq known.args.nbr_idx.now j0 known.element-nbr_idx.value known.element-nbr_idx.is in
+              grind only (eq, hv, known.if-nbr_idx-m_len.is)
+        ]
+    )
+
+pub stencil7_cell-in_bounds-fcp-2 {𝓁} : stencil7_cell-in_bounds-fcp-2-goal {𝓁}
+stencil7_cell-in_bounds-fcp-2 known =
+    let h = u32_elem_eq known.args.nbr_idx.now known.args.c6 known.element-nbr_idx.value known.element-nbr_idx.is in
+    grind only (h, known.requires.5 0 omega)
+
+pub stencil7_cell-in_bounds-fcp-3 {𝓁} : stencil7_cell-in_bounds-fcp-3-goal {𝓁}
+stencil7_cell-in_bounds-fcp-3 known =
+    let h = u32_elem_eq known.args.nbr_idx.now (known.args.c6 + 1) known.element-nbr_idx-2.value known.element-nbr_idx-2.is in
+    omega only (h, known.requires.5 1 omega)
+
+pub stencil7_cell-in_bounds-fcp-4 {𝓁} : stencil7_cell-in_bounds-fcp-4-goal {𝓁}
+stencil7_cell-in_bounds-fcp-4 known =
+    let h = u32_elem_eq known.args.nbr_idx.now (known.args.c6 + 2) known.element-nbr_idx-3.value known.element-nbr_idx-3.is in
+    omega only (h, known.requires.5 2 omega)
+
+pub stencil7_cell-in_bounds-fcp-5 {𝓁} : stencil7_cell-in_bounds-fcp-5-goal {𝓁}
+stencil7_cell-in_bounds-fcp-5 known =
+    let h = u32_elem_eq known.args.nbr_idx.now (known.args.c6 + 3) known.element-nbr_idx-4.value known.element-nbr_idx-4.is in
+    omega only (h, known.requires.5 3 omega)
+
+pub stencil7_cell-in_bounds-fcp-6 {𝓁} : stencil7_cell-in_bounds-fcp-6-goal {𝓁}
+stencil7_cell-in_bounds-fcp-6 known =
+    let h = u32_elem_eq known.args.nbr_idx.now (known.args.c6 + 4) known.element-nbr_idx-5.value known.element-nbr_idx-5.is in
+    omega only (h, known.requires.5 4 omega)
+
+pub stencil7_cell-in_bounds-fcp-7 {𝓁} : stencil7_cell-in_bounds-fcp-7-goal {𝓁}
+stencil7_cell-in_bounds-fcp-7 known =
+    let h = u32_elem_eq known.args.nbr_idx.now (known.args.c6 + 5) known.element-nbr_idx-6.value known.element-nbr_idx-6.is in
+    omega only (h, known.requires.5 5 omega)
+
+pub stencil7_cell-returns {𝓁} : stencil7_cell-returns-goal {𝓁}
+stencil7_cell-returns known =
+    let fcp = known.args.fcp.now in
+    let coeffs = known.args.coeffs.now in
+    let nbr = known.args.nbr_idx.now in
+    let hfc = elem_lane_f64_rec fcp known.args.c known.element-fcp.value known.element-fcp.is in
+    let hc0 = elem_lane_f64_rec coeffs known.args.c8 known.element-coeffs.value known.element-coeffs.is in
+    let hn0 = u32_elem_eq nbr known.args.c6 known.element-nbr_idx.value known.element-nbr_idx.is in
+    let hn1 = u32_elem_eq nbr (known.args.c6 + 1) known.element-nbr_idx-2.value known.element-nbr_idx-2.is in
+    let hn2 = u32_elem_eq nbr (known.args.c6 + 2) known.element-nbr_idx-3.value known.element-nbr_idx-3.is in
+    let hn3 = u32_elem_eq nbr (known.args.c6 + 3) known.element-nbr_idx-4.value known.element-nbr_idx-4.is in
+    let hn4 = u32_elem_eq nbr (known.args.c6 + 4) known.element-nbr_idx-5.value known.element-nbr_idx-5.is in
+    let hn5 = u32_elem_eq nbr (known.args.c6 + 5) known.element-nbr_idx-6.value known.element-nbr_idx-6.is in
+    let hfn0 = elem_lane_f64_rec fcp known.element-nbr_idx.value known.element-fcp-2.value known.element-fcp-2.is in
+    let hfn1 = elem_lane_f64_rec fcp known.element-nbr_idx-2.value known.element-fcp-3.value known.element-fcp-3.is in
+    let hfn2 = elem_lane_f64_rec fcp known.element-nbr_idx-3.value known.element-fcp-4.value known.element-fcp-4.is in
+    let hfn3 = elem_lane_f64_rec fcp known.element-nbr_idx-4.value known.element-fcp-5.value known.element-fcp-5.is in
+    let hfn4 = elem_lane_f64_rec fcp known.element-nbr_idx-5.value known.element-fcp-6.value known.element-fcp-6.is in
+    let hfn5 = elem_lane_f64_rec fcp known.element-nbr_idx-6.value known.element-fcp-7.value known.element-fcp-7.is in
+    let hc1 = elem_lane_f64_rec coeffs (known.args.c8 + 1) known.element-coeffs-2.value known.element-coeffs-2.is in
+    let hc2 = elem_lane_f64_rec coeffs (known.args.c8 + 2) known.element-coeffs-3.value known.element-coeffs-3.is in
+    let hc3 = elem_lane_f64_rec coeffs (known.args.c8 + 3) known.element-coeffs-4.value known.element-coeffs-4.is in
+    let hc4 = elem_lane_f64_rec coeffs (known.args.c8 + 4) known.element-coeffs-5.value known.element-coeffs-5.is in
+    let hc5 = elem_lane_f64_rec coeffs (known.args.c8 + 5) known.element-coeffs-6.value known.element-coeffs-6.is in
+    let hc6 = elem_lane_f64_rec coeffs (known.args.c8 + 6) known.element-coeffs-7.value known.element-coeffs-7.is in
+    grind only (
+        known.requires.1, known.requires.2,
+        hfc, hc0, hn0, hn1, hn2, hn3, hn4, hn5,
+        hfn0, hfn1, hfn2, hfn3, hfn4, hfn5,
+        hc1, hc2, hc3, hc4, hc5, hc6,
+        known.mul64-p.ensures.value,
+        known.fir_mac64-p.ensures.value,
+        known.fir_mac64-p-2.ensures.value,
+        known.fir_mac64-p-3.ensures.value,
+        known.fir_mac64-p-4.ensures.value,
+        known.fir_mac64-p-5.ensures.value,
+        known.fir_mac64-p-6.ensures.value,
+        canon)
+
+pub cg_iter_two_pass_base-pass1-preserved {𝓁} : cg_iter_two_pass_base-pass1-preserved-goal {𝓁}
+cg_iter_two_pass_base-pass1-preserved known =
+    let inv = known.pass1.invariant in
+    let c0 = known.pass1.c in
+    ( omega
+    , omega
+    , omega
+    , grind only (lengths, inv.3)
+    , λ k hlt.
+        let sp : (k < c0) ⊎ (k ≡ c0) = omega only (hlt, known.c.is) in
+        elim sp [
+          | inl lt ↦
+              let ho = get_or_eq_of_at (set known.pass1.fclp c0 known.stencil7_cell-fclp.result) known.pass1.fclp k canonical_nan (at_set_other known.pass1.fclp c0 k _ omega) in
+              grind_qf only (ho, inv.4 k lt)
+          | inr eq ↦
+              let hs = at_set_same known.pass1.fclp c0 known.stencil7_cell-fclp.result omega in
+              let hl = elem_lane_f64_rec (set known.pass1.fclp c0 known.stencil7_cell-fclp.result) c0 known.stencil7_cell-fclp.result hs in
+              grind only (eq, hl, known.stencil7_cell-fclp.ensures.value, canon)
+        ]
+    )
+
+pub cg_iter_two_pass_base-pass2-preserved {𝓁} : cg_iter_two_pass_base-pass2-preserved-goal {𝓁}
+cg_iter_two_pass_base-pass2-preserved known =
+    let inv = known.pass2.invariant in
+    let i0 = known.pass2.i in
+    let hsuc : known.i.result ≡ suc i0 = omega only known.i.is in
+    let hrc = elem_lane_f64_rec known.args.fcr.now i0 known.element-fcr.value known.element-fcr.is in
+    let hpc = elem_lane_f64_rec known.args.fcp.now i0 known.element-fcp.value known.element-fcp.is in
+    let hlpc = elem_lane_f64_rec known.pass1.fclp i0 known.element-fclp.value known.element-fclp.is in
+    let hi_lt : i0 < known.args.n = known.pass2-test.is in
+    let hlp_eq : clane_f64 known.pass1.fclp i0 ≡ stencil7_f64 known.args.fcp.now known.args.coeffs.now known.args.nbr_idx.now i0 =
+        known.pass1.invariant.4 i0 (omega only (known.pass1.invariant.0, known.pass1-test.is, hi_lt)) in
+    ( omega
+    , grind only (hsuc, inv.1, hrc, known.fir_mac64-dot_r.ensures.value, canon)
+    , grind only (hsuc, inv.2, hpc, hlpc, hlp_eq, known.fir_mac64-dot_p.ensures.value, canon)
+    )
+
+pub cg_iter_two_pass_base-returns-clause-dot_r_exact {𝓁} : cg_iter_two_pass_base-returns-clause-dot_r_exact-goal {𝓁}
+cg_iter_two_pass_base-returns-clause-dot_r_exact known =
+    let d1 = set known.args.out_dots.old 0 known.pass2.dot_r in
+    let d2 = set d1 1 known.pass2.dot_p in
+    let hs = at_set_other d1 1 0 known.pass2.dot_p omega ∙ at_set_same known.args.out_dots.old 0 known.pass2.dot_r omega in
+    let hl = elem_lane_f64_rec d2 0 _ hs in
+    let hn : known.pass2.i ≡ known.args.n = omega only (known.pass2.invariant.0, known.pass2-test.is) in
+    grind only (known.end-out_dots, hl, hn, known.pass2.invariant.1, canon)
+
+pub cg_iter_two_pass_base-returns-clause-dot_p_exact {𝓁} : cg_iter_two_pass_base-returns-clause-dot_p_exact-goal {𝓁}
+cg_iter_two_pass_base-returns-clause-dot_p_exact known =
+    let d1 = set known.args.out_dots.old 0 known.pass2.dot_r in
+    let d2 = set d1 1 known.pass2.dot_p in
+    let hs = at_set_same d1 1 known.pass2.dot_p (grind only (lengths, known.requires.6)) in
+    let hl = elem_lane_f64_rec d2 1 _ hs in
+    let hn : known.pass2.i ≡ known.args.n = omega only (known.pass2.invariant.0, known.pass2-test.is) in
+    grind only (known.end-out_dots, hl, hn, known.pass2.invariant.2, canon)
